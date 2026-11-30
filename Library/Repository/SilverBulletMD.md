@@ -19,6 +19,13 @@ uri: github:silverbulletmd/silverbullet-libraries@main/Library/silverbulletmd/Pe
 ```
 
 ```#meta/library/remote
+name: Issues
+author: SilverBullet
+description: "Lightweight page-based issue tracking with a predefined #issue schema, icon, interactive query templates, and creation template."
+uri: github:silverbulletmd/silverbullet-libraries@main/Library/silverbulletmd/Issues.md
+```
+
+```#meta/library/remote
 name: iA Writer Quattro
 author: SilverBullet
 description: The proportional sibling of iA Writer Mono, for the editor or interface.
