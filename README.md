@@ -21,6 +21,7 @@ github:silverbulletmd/silverbullet-libraries@main/Library/silverbulletmd/Dashboa
 * [Dashboard](Library/silverbulletmd/Dashboard.md): `widgets.chip`, `widgets.bars`, `widgets.stat` and `widgets.grid`, with theme-aware styles, click handlers and usage examples. Previously bundled in core's edge builds; install this library to continue using the same API names.
 * [Pele](Library/silverbulletmd/Pele.md): draws ` ```mermaid ` blocks with [Pele](https://pele.run/), a fast renderer for Mermaid syntax, with zoom, pan and theme-aware colors, plus a `pele.*` API for diagrams built from your space's data. Don't install it alongside the Mermaid library: both draw ` ```mermaid ` blocks.
 * [Issues](Library/silverbulletmd/Issues.md): lightweight page-based issue tracking with a predefined `#issue` schema, icon, query template (`templates.issueItem`), and `Issue: New` page template.
+* [CSV](Library/silverbulletmd/CSV.md): indexes the rows of CSV files as objects of a tag, declared with a `csv` field in `tag.define` (paths or globs). Columns are typed by the tag's schema, or by their content where it has none; `csv.parse` is available for scripts.
 * [iA Writer Quattro](Library/silverbulletmd/Fonts/iAWriterQuattro.md): the proportional sibling of iA Writer Mono, for the editor or interface. Adds it to Configuration → Appearance; SIL Open Font License, files included.
 * [Georgia](Library/silverbulletmd/Fonts/Georgia.md): the screen serif that comes with macOS, Windows and iOS, for the editor or interface. Adds it to Configuration → Appearance; uses the installed copy, no files included (Georgia's license doesn't allow it).
 * [Gelasio](Library/silverbulletmd/Fonts/Gelasio.md): a free serif with Georgia's proportions that works on every device, for the editor or interface. Adds it to Configuration → Appearance; SIL Open Font License, files included.
@@ -32,3 +33,5 @@ github:silverbulletmd/silverbullet-libraries@main/Library/silverbulletmd/Dashboa
 ## Development
 
 Keep library pages under `Library/silverbulletmd/` and list every library in [Library/Repository/SilverBulletMD.md](Library/Repository/SilverBulletMD.md). Library pages include their documentation, `space-lua` implementation and `space-style` styles.
+
+Tests for a library's Space Lua go in `tests/`. They run on SilverBullet's Space Lua runtime, so they run from the SilverBullet app checkout this repository is a submodule of: `npx vitest run libraries/tests` there, or `npm test` with everything else.

@@ -26,6 +26,13 @@ uri: github:silverbulletmd/silverbullet-libraries@main/Library/silverbulletmd/Is
 ```
 
 ```#meta/library/remote
+name: CSV
+author: SilverBullet
+description: Index the rows of CSV files as objects of a tag, typed by its schema or by their content.
+uri: github:silverbulletmd/silverbullet-libraries@main/Library/silverbulletmd/CSV.md
+```
+
+```#meta/library/remote
 name: iA Writer Quattro
 author: SilverBullet
 description: The proportional sibling of iA Writer Mono, for the editor or interface.
