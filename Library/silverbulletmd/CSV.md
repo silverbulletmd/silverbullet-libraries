@@ -22,7 +22,7 @@ tag.define {
 }
 ```
 
-Then run ${widgets.commandButton("CSV: Reindex")} so files already in the space get indexed. New and changed files are indexed as they come in.
+Files already in the space get indexed once the declaration loads, and new and changed files as they come in.
 
 * `files` is a path or glob, or a list of them: `*` matches within a folder, `**` across folders (`Data/**/*.csv` includes files directly in `Data`).
 * `delimiter` sets the field separator, one character (default `,`), for example `";"` for many European exports or `"\t"` for tab-separated files.
@@ -31,7 +31,8 @@ Then run ${widgets.commandButton("CSV: Reindex")} so files already in the space 
 * Columns no schema declares get their type from their content: numbers if every non-empty cell is a plain decimal number (`12`, `-3.5`, `1e3`), booleans if every one is `true` or `false` (any case), text otherwise. Numbers with a leading zero (`01234`) keep a column text, so IDs and zip codes survive; declare a property in the schema to override what's inferred.
 * Empty cells are left out.
 * `validate`, `mustValidate` and `transform` apply to rows like to any object.
-* Rows update when the file changes and disappear when it's deleted. After changing a `csv` declaration or the tag's schema, run `CSV: Reindex` again.
+* Rows update when the file changes and disappear when it's deleted. Changing which tags claim a file, its delimiter, or a claiming tag's schema or `mustValidate` reindexes the affected files when scripts next load. A `validate` or `transform` function isn't tracked: after changing one, run ${widgets.commandButton("CSV: Reindex")}.
+* Each indexed file also gets one `csv-file` object (`file`, `rows`, and `claim`, what the rows were indexed under), so `index.tag("csv-file")` lists the indexed CSVs.
 * Rows are read-only: `object.update` and friends don't write back to CSV files.
 
 # API
@@ -50,8 +51,11 @@ csv.parse("name,age\nAda,36\n")
 ## csv.reindex()
 Reindexes every CSV file in the space and returns how many there were. The `CSV: Reindex` command calls it.
 
+## csv.reconcile()
+Reindexes only the CSV files whose claim changed since they were indexed (newly claimed, claimed differently, or no longer claimed) and returns how many there were. It runs on its own whenever scripts load into a complete index (the `index:scriptsLoaded` event), in whichever client keeps that index.
+
 # Implementation
-Indexing: a listener for CSV files and the reindex command. These run at boot, but only call into the parsing code below once a tag declares CSV files.
+Indexing: listeners for CSV files and for scripts loading, and the reindex command. These run at boot, but only call into the parsing code below once a tag declares CSV files.
 
 ```space-lua
 -- Whether any tag declares CSV files: until one does, the CSV API never loads
@@ -72,6 +76,18 @@ event.listen {
         and string.lower(string.sub(path, -4)) == ".csv"
         and anyCsvDeclarations() then
       csv.indexFile(path)
+    end
+  end
+}
+
+-- A changed declaration changes the rows of files that did not change
+-- themselves; the last declaration going away leaves csv-file objects behind
+event.listen {
+  name = "index:scriptsLoaded",
+  run = function()
+    if anyCsvDeclarations()
+        or #query[[from o = index.tag("csv-file") limit 1]] > 0 then
+      csv.reconcile()
     end
   end
 }
@@ -428,6 +444,45 @@ local function isCsv(path)
   return string.lower(string.sub(path, -4)) == ".csv"
 end
 
+-- A value as text that only changes when the value does: keys sorted, functions left out
+local function stableText(v)
+  if type(v) ~= "table" then
+    return type(v) .. ":" .. tostring(v)
+  end
+  local keys, byKey = {}, {}
+  for k, x in pairs(v) do
+    if type(x) ~= "function" then
+      local key = tostring(k)
+      byKey[key] = x
+      table.insert(keys, key)
+    end
+  end
+  table.sort(keys)
+  local parts = {}
+  for _, key in ipairs(keys) do
+    table.insert(parts, key .. "=" .. stableText(byKey[key]))
+  end
+  return "{" .. table.concat(parts, ",") .. "}"
+end
+
+--- What a file's rows depend on besides its content: the tags claiming it, the delimiter, and those tags' schemas and `mustValidate`.
+--- @param decls table list of { tag, delimiter } from csv.declarationsFor
+--- @return string
+function csv.claimFingerprint(decls)
+  local tagDefs = config.get("tags", {}) or {}
+  local parts = {}
+  for _, d in ipairs(decls) do
+    local def = type(tagDefs[d.tag]) == "table" and tagDefs[d.tag] or {}
+    table.insert(parts, stableText({
+      tag = d.tag,
+      delimiter = d.delimiter,
+      schema = def.schema,
+      mustValidate = def.mustValidate,
+    }))
+  end
+  return table.concat(parts, ";")
+end
+
 --- Indexes the rows of a CSV file for the tags that claim it; does nothing for other files. Errors are logged, not raised.
 --- @param path string the file's path
 function csv.indexFile(path)
@@ -442,8 +497,16 @@ function csv.indexFile(path)
   local ok, err = pcall(function()
     local text = encoding.utf8Decode(space.readDocument(path))
     local rows = csv.buildRows(path, text, decls)
+    -- What csv.reconcile compares to find files whose claim changed
+    table.insert(rows, {
+      tag = "csv-file",
+      ref = path .. "@csv",
+      file = path,
+      claim = csv.claimFingerprint(decls),
+      rows = #rows,
+    })
     index.indexObjects(path, rows)
-    print("[csv] indexed " .. #rows .. " rows from " .. path .. " in "
+    print("[csv] indexed " .. (#rows - 1) .. " rows from " .. path .. " in "
       .. math.floor((os.clock() - started) * 1000) .. " ms")
   end)
   if not ok then
@@ -451,18 +514,43 @@ function csv.indexFile(path)
   end
 end
 
---- Reindexes every CSV file in the space, for after a tag's csv declaration changes.
+local function reindexFile(name)
+  index.clearFileIndex(name)
+  -- Clearing also drops the file's own object, which the document indexer stored
+  index.indexObjects(name, { space.getDocumentMeta(name) })
+  csv.indexFile(name)
+end
+
+--- Reindexes every CSV file in the space.
 --- @return number how many CSV files were reindexed
 function csv.reindex()
   local count = 0
   for _, doc in ipairs(space.listDocuments()) do
+    if isCsv(doc.name) then
+      reindexFile(doc.name)
+      count = count + 1
+    end
+  end
+  return count
+end
+
+--- Reindexes only the CSV files whose claim changed since they were indexed: newly claimed, claimed differently, or no longer claimed. Runs on `index:scriptsLoaded`.
+--- @return number how many CSV files were reindexed
+function csv.reconcile()
+  local indexed = {}
+  for _, o in ipairs(query[[from o = index.tag("csv-file")]]) do
+    indexed[o.file] = o.claim
+  end
+  local count = 0
+  for _, doc in ipairs(space.listDocuments()) do
     local name = doc.name
     if isCsv(name) then
-      index.clearFileIndex(name)
-      -- Clearing also drops the file's own object, which the document indexer stored
-      index.indexObjects(name, { space.getDocumentMeta(name) })
-      csv.indexFile(name)
-      count = count + 1
+      local decls = csv.declarationsFor(name)
+      local claim = #decls > 0 and csv.claimFingerprint(decls) or nil
+      if claim ~= indexed[name] then
+        reindexFile(name)
+        count = count + 1
+      end
     end
   end
   return count
