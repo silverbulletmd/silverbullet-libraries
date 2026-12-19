@@ -291,7 +291,20 @@ local function hasType(prop, wanted)
     end
     return false
   end
-  return wanted[t] == true
+  if wanted[t] then
+    return true
+  end
+  -- schema.nullable(...) compiles to anyOf: [{type = ...}, {type = "null"}]
+  for _, key in ipairs({ "anyOf", "oneOf", "allOf" }) do
+    if type(prop[key]) == "table" then
+      for _, sub in ipairs(prop[key]) do
+        if type(sub) == "table" and hasType(sub, wanted) then
+          return true
+        end
+      end
+    end
+  end
+  return false
 end
 
 local function toNumber(s)

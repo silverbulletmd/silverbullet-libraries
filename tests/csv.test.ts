@@ -311,6 +311,25 @@ describe("csv.buildRows", () => {
     ).toEqual([3, false, 4, "yes"]);
   });
 
+  test("nullable schema types convert (schema.nullable compiles to anyOf)", async () => {
+    tags = {
+      expense: {
+        schema: {
+          type: "object",
+          properties: {
+            amount: { anyOf: [{ type: "number" }, { type: "null" }] },
+            paid: { anyOf: [{ type: "boolean" }, { type: "null" }] },
+          },
+        },
+      },
+    };
+    expect(
+      await lua(`local rows = csv.buildRows("${PATH}", "Amount,Paid\\n12.5,true\\n,\\n",
+          {{ tag = "expense", delimiter = "," }})
+        out = { rows[1].amount, rows[1].paid, rows[2].amount == nil }`),
+    ).toEqual([12.5, true, true]);
+  });
+
   test("a cell that does not convert stays a string", async () => {
     tags = { expense: { schema: expenseSchema } };
     expect(
