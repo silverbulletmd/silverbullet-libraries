@@ -72,8 +72,8 @@ Renders Mermaid `source` as a widget. `opts` *(optional)* is passed to Pele:
 ## pele.relationGraph(spec)
 A flowchart of frontmatter relations between pages. Nodes are labeled with the last segment of the page name, and clicking one opens the page.
 
-* `pages`: the pages to draw, e.g. `query[[from index.pages("adr")]]`.
-* `relations` *(optional)*: frontmatter fields holding `[[page]]` links to draw as edges, e.g. `{"dependsOn", "related"}`. When omitted, every field whose values are `[[links]]` to pages in the set becomes an edge, labeled with the field name. `supersededBy` edges are dotted. Quote links in frontmatter (`dependsOn: "[[Page]]"`): that's the form YAML keeps as text. Short links work as they do elsewhere in SilverBullet: `[[ADR/001]]` finds `Docs/ADR/001`.
+* `pages` (or `items`): the pages to draw, e.g. `query[[from index.pages("adr")]]`.
+* `relations` *(optional)*: frontmatter fields holding `[[page]]` links to draw as edges, e.g. `{"dependsOn", "related"}`; an entry may also be a `{ attribute = "dependsOn" }` record, as the query editor writes it. When omitted, every field whose values are `[[links]]` to pages in the set becomes an edge, labeled with the field name. `supersededBy` edges are dotted. Quote links in frontmatter (`dependsOn: "[[Page]]"`): that's the form YAML keeps as text. Short links work as they do elsewhere in SilverBullet: `[[ADR/001]]` finds `Docs/ADR/001`.
 * `groupBy` *(optional)*: a field naming a container page; pages nest inside a box with their container as its first node, as many levels deep as you like.
 * `direction` *(optional)*: `"LR"` (default), `"TD"`, `"RL"` or `"BT"`.
 * `color` *(optional)*: a field whose value becomes a class on the node, passed through `pele.id` (so `In Progress` becomes `In_Progress`). Append `classDef` lines to style them:
@@ -87,7 +87,7 @@ A flowchart of frontmatter relations between pages. Nodes are labeled with the l
 ## pele.timeline(spec)
 A timeline of pages by a date field.
 
-* `pages`: the pages to lay out.
+* `pages` (or `items`): the pages to lay out.
 * `dateField` *(default `"date"`)*: a field holding a `YYYY-MM-DD` date. Pages without one are skipped.
 * `groupBy` *(default `"year"`)*: `"year"` groups entries under their year; `"none"` gives one entry per date.
 * `labelField` *(optional)*: a field to use as the entry label, instead of the page name.
@@ -102,6 +102,48 @@ A pie chart counting pages by a field, largest slice first. A list field, such a
 * `emptyLabel` *(optional)*: a label for pages without a value; omit to leave them out.
 * `title` *(optional)*: the chart title.
 * `showData` *(optional)*: show the counts next to the slices.
+
+## pele.gantt(spec)
+A gantt chart of items between two dates, earliest first. Works on any objects, not only pages.
+
+* `items`: the objects to draw, e.g. `query[[from index.pages("project")]]`.
+* `start` *(default `"start"`)*: a field holding a `YYYY-MM-DD` date (a longer date-time is cut to the day). Items without one are skipped.
+* `endDate` *(optional)*: a field holding the end date. Without one, or when it's before the start, a bar is one day long.
+* `section` *(optional)*: a field to group bars into sections by; a `[[link]]` shows the linked page's short name. Items without a value go under "(none)".
+* `label` *(optional)*: a field to use as the bar label, instead of the short name.
+* `done` *(optional)*: a field that marks a bar done when it is `true` or `"done"`.
+* `title` *(optional)*: the chart title.
+* `max` *(optional, default 100)*: bar limit.
+
+## pele.xyChart(spec)
+A bar or line chart with one value per distinct value of a field: how many items have it, or the sum of a number field.
+
+* `items`: the objects to count.
+* `x`: the field along the x axis, e.g. `"status"`. A list field counts each item; `"name"` uses the short name.
+* `y` *(optional)*: a number field to sum. Without it, items are counted.
+* `kind` *(default `"bar"`)*: `"bar"`, `"line"` or `"both"`.
+* `sort` *(optional)*: `"label"` (alphabetical) or `"value"` (largest first). Without it, values appear in the order they're first seen.
+* `horizontal` *(optional)*: draw the bars sideways.
+* `title` *(optional)*: the chart title.
+* `max` *(optional, default 30)*: value limit.
+
+## pele.mindMap(spec)
+A mind map of items around a center node.
+
+* `items`: the objects to draw; each needs a `name`.
+* `parent` *(optional)*: a field naming each item's parent. An item whose parent is in the set nests under it; any other value becomes a group node. Without `parent`, items branch by the folders in their names (`Projects/Web/Site` sits under Projects, then Web).
+* `label` *(optional)*: a field to use as the node label.
+* `title` *(default `"Items"`)*: the center node.
+* `max` *(optional, default 150)*: node limit.
+
+## Query widgets
+`pele.relationGraph`, `pele.timeline` and `pele.gantt` are also query widgets: they show up under "Display as → Widget" in the Workbench query editor, and in `queryWidget.list()`. Each is called as `pele.widgets.<view>(items, opts)`, where `opts` holds the view's own fields plus `maxWidth`:
+
+    ${pele.widgets.gantt(query[[from index.pages("project")]], {
+      start = "start", endDate = "end", section = "area",
+    })}
+
+The relation graph and timeline only draw pages.
 
 ## Helpers
 * `pele.id(text)`: a valid Mermaid id or class name for any text. Characters other than letters, digits and `_` become `_`, so different texts can share an id; Mermaid keywords such as `end` get an `n_` prefix.
@@ -399,6 +441,12 @@ function pele.diagram(source, opts)
   if type(source) ~= "string" then
     error("pele.diagram: source must be a string, got " .. type(source))
   end
+  local markdown = "```mermaid\n" .. source .. "\n```"
+  -- A headless runtime (a server rendering a page as text) has no DOM to
+  -- draw in: the diagram is its Mermaid source there
+  if not js.window.document then
+    return widget.new { markdown = markdown, display = "block" }
+  end
   local m = pele.load()
   local div = js.window.document.createElement("div")
   div.className = "sb-pele"
@@ -408,7 +456,7 @@ function pele.diagram(source, opts)
   return widget.new {
     html = div,
     display = "block",
-    markdown = "```mermaid\n" .. source .. "\n```",
+    markdown = markdown,
     events = {
       click = function(e)
         local ok, internal, href = pcall(function()
@@ -527,7 +575,7 @@ function pele.relationGraph(spec)
   local max = spec.max or 60
 
   local pages = {}
-  for _, p in ipairs(spec.pages or {}) do
+  for _, p in ipairs(spec.pages or spec.items or {}) do
     if type(p) == "table" and type(p.name) == "string" then pages[#pages + 1] = p end
   end
   table.sort(pages, function(a, b) return string.lower(a.name) < string.lower(b.name) end)
@@ -636,7 +684,10 @@ function pele.relationGraph(spec)
   for _, p in ipairs(order) do
     local fromId = idOf[p.name]
     if spec.relations then
-      for _, rel in ipairs(spec.relations) do addEdges(fromId, rel, p[rel], false) end
+      for _, rel in ipairs(spec.relations) do
+        if type(rel) == "table" then rel = rel.attribute end
+        addEdges(fromId, rel, p[rel], false)
+      end
     else
       local keys = {}
       for key in pairs(p) do
@@ -673,7 +724,7 @@ function pele.timeline(spec)
   end
 
   local pages = {}
-  for _, p in ipairs(spec.pages or {}) do
+  for _, p in ipairs(spec.pages or spec.items or {}) do
     local d = type(p) == "table" and p[dateField]
     if type(d) == "string" and string.match(d, "^%d%d%d%d%-%d%d%-%d%d") and labelOf(p) then
       pages[#pages + 1] = p
@@ -747,6 +798,292 @@ function pele.distribution(spec)
     lines[#lines + 1] = "  " .. pele.label(label) .. " : " .. counts[label]
   end
   return table.concat(lines, "\n")
+end
+
+-- The YYYY-MM-DD part of a date value, or nil
+local function dayOf(v)
+  if type(v) ~= "string" then return nil end
+  return string.match(v, "^(%d%d%d%d%-%d%d%-%d%d)")
+end
+
+-- What an item is called when no label attribute is picked: a page's last
+-- name segment, a task's text
+local function itemName(item, labelField)
+  local v = labelField and item[labelField]
+  if v == nil then v = item.name end
+  if v == nil then return nil end
+  if type(v) == "table" then v = v[1] end
+  v = tostring(v)
+  return labelField and v or shortName(v)
+end
+
+-- A gantt chart of items between two dates.
+function pele.gantt(spec)
+  spec = spec or {}
+  local start = spec.start or "start"
+  local max = spec.max or 100
+  -- A colon ends a gantt task's name
+  local function clean(s)
+    local out = string.gsub(oneLine(s), "[:#;]", " ")
+    return out
+  end
+
+  local rows = {}
+  for _, item in ipairs(spec.items or {}) do
+    local from = type(item) == "table" and dayOf(item[start])
+    local name = from and itemName(item, spec.label)
+    if name then
+      local to = spec.endDate and dayOf(item[spec.endDate])
+      if to and to < from then to = nil end
+      -- A [[link]] section shows the linked page's short name
+      local section = spec.section and deref(item[spec.section])
+      if section then section = shortName(section) end
+      local done = spec.done and item[spec.done]
+      rows[#rows + 1] = {
+        name = clean(name), from = from, to = to,
+        section = section ~= nil and clean(section) or (spec.section and "(none)") or nil,
+        done = done == true or done == "done",
+      }
+    end
+  end
+  table.sort(rows, function(a, b) return a.from < b.from end)
+
+  local lines = { "gantt", "  dateFormat YYYY-MM-DD" }
+  if spec.title then lines[#lines + 1] = "  title " .. oneLine(spec.title) end
+  local sections, bySection = {}, {}
+  for i = 1, math.min(#rows, max) do
+    local key = rows[i].section or ""
+    if not bySection[key] then
+      bySection[key] = {}
+      sections[#sections + 1] = key
+    end
+    table.insert(bySection[key], rows[i])
+  end
+  local n = 0
+  for _, key in ipairs(sections) do
+    if key ~= "" then lines[#lines + 1] = "  section " .. key end
+    for _, r in ipairs(bySection[key]) do
+      n = n + 1
+      lines[#lines + 1] = "    " .. r.name .. " :" .. (r.done and "done, " or "") ..
+        "t" .. n .. ", " .. r.from .. ", " .. (r.to or "1d")
+    end
+  end
+  return table.concat(lines, "\n")
+end
+
+-- A bar or line chart: one value per distinct `x`, the count of items or the
+-- sum of attribute `y`.
+function pele.xyChart(spec)
+  spec = spec or {}
+  if not spec.x then error("pele.xyChart: `x` is required") end
+  local max = spec.max or 30
+
+  local totals, order = {}, {}
+  local function add(key, amount)
+    if key == nil or key == "" then return end
+    key = tostring(key)
+    if not totals[key] then
+      totals[key] = 0
+      order[#order + 1] = key
+    end
+    totals[key] = totals[key] + amount
+  end
+  for _, item in ipairs(spec.items or {}) do
+    if type(item) == "table" then
+      local amount = 1
+      if spec.y then amount = tonumber(item[spec.y]) end
+      if amount then
+        local key = item[spec.x]
+        if spec.x == "name" and type(key) == "string" then key = shortName(key) end
+        if type(key) == "table" then
+          for _, k in ipairs(key) do add(k, amount) end
+        else
+          add(key, amount)
+        end
+      end
+    end
+  end
+  if spec.sort == "label" then
+    table.sort(order)
+  elseif spec.sort == "value" then
+    table.sort(order, function(a, b)
+      if totals[a] ~= totals[b] then return totals[a] > totals[b] end
+      return a < b
+    end)
+  end
+
+  local labels, values = {}, {}
+  for i = 1, math.min(#order, max) do
+    labels[#labels + 1] = pele.label(oneLine(order[i]))
+    values[#values + 1] = tostring(totals[order[i]])
+  end
+  local lines = { spec.horizontal and "xychart horizontal" or "xychart" }
+  if spec.title then lines[#lines + 1] = "  title " .. pele.label(oneLine(spec.title)) end
+  lines[#lines + 1] = "  x-axis [" .. table.concat(labels, ", ") .. "]"
+  lines[#lines + 1] = "  y-axis " .. pele.label(spec.y or "count")
+  local kind = spec.kind or "bar"
+  if kind == "bar" or kind == "both" then
+    lines[#lines + 1] = "  bar [" .. table.concat(values, ", ") .. "]"
+  end
+  if kind == "line" or kind == "both" then
+    lines[#lines + 1] = "  line [" .. table.concat(values, ", ") .. "]"
+  end
+  return table.concat(lines, "\n")
+end
+
+-- A mind map: items under their `parent` (an item in the set, or a group named
+-- by the value), or by the folders in their names.
+function pele.mindMap(spec)
+  spec = spec or {}
+  local max = spec.max or 150
+  -- Brackets would read as node shapes
+  local function text(s)
+    local out = string.gsub(oneLine(s), "[%(%)%[%]{}]", " ")
+    return out
+  end
+
+  local root = { label = spec.title or "Items", children = {}, byKey = {} }
+  local count = 0
+  local function child(parent, key, label)
+    local c = parent.byKey[key]
+    if not c then
+      c = { label = label, children = {}, byKey = {} }
+      parent.byKey[key] = c
+      parent.children[#parent.children + 1] = c
+      count = count + 1
+    end
+    return c
+  end
+
+  local items = {}
+  for _, item in ipairs(spec.items or {}) do
+    if type(item) == "table" and item.name ~= nil then items[#items + 1] = item end
+  end
+
+  if spec.parent then
+    local nodeOf = {}
+    for _, item in ipairs(items) do
+      nodeOf[item.name] = { label = itemName(item, spec.label), children = {}, byKey = {}, item = item }
+    end
+    for _, item in ipairs(items) do
+      if count >= max then break end
+      local node = nodeOf[item.name]
+      local target = deref(item[spec.parent])
+      local parentNode = target and nodeOf[target]
+      if parentNode and parentNode ~= node then
+        parentNode.children[#parentNode.children + 1] = node
+        node.placed = true
+      elseif target and target ~= "" then
+        local group = child(root, "group:" .. target, shortName(target))
+        group.children[#group.children + 1] = node
+        node.placed = true
+      end
+      count = count + 1
+    end
+    for _, item in ipairs(items) do
+      local node = nodeOf[item.name]
+      if not node.placed then root.children[#root.children + 1] = node end
+    end
+  else
+    for _, item in ipairs(items) do
+      if count >= max then break end
+      local node, path = root, ""
+      for seg in string.gmatch(tostring(item.name), "[^/]+") do
+        path = path .. "/" .. seg
+        node = child(node, path, seg)
+      end
+      if spec.label and item[spec.label] ~= nil then node.label = tostring(item[spec.label]) end
+    end
+  end
+
+  local lines = { "mindmap", "  root((" .. text(root.label) .. "))" }
+  local function emit(node, indent)
+    for _, c in ipairs(node.children) do
+      lines[#lines + 1] = indent .. text(c.label)
+      emit(c, indent .. "  ")
+    end
+  end
+  emit(root, "    ")
+  return table.concat(lines, "\n")
+end
+
+-- Query widgets: the views above in the Workbench's "Display as" picker ---
+
+pele.widgets = pele.widgets or {}
+
+-- A view as a widget: the form's options are the view's own fields
+local function asWidget(view)
+  return function(items, opts)
+    local spec = { items = items }
+    for k, v in pairs(opts or {}) do spec[k] = v end
+    return pele.diagram(view(spec), { maxWidth = spec.maxWidth })
+  end
+end
+
+pele.widgets.relationGraph = asWidget(pele.relationGraph)
+pele.widgets.timeline = asWidget(pele.timeline)
+pele.widgets.gantt = asWidget(pele.gantt)
+
+-- Std's queryWidget arrived after this library's first release
+if queryWidget and queryWidget.define then
+  local maxWidth = { key = "maxWidth", label = "Maximum width", schema = schema.number(), auto = "The page width", advanced = true }
+  local title = { key = "title", label = "Title", schema = schema.string(), auto = "None" }
+
+  queryWidget.define {
+    name = "pele.relationGraph",
+    label = "Relation graph",
+    icon = "share-2",
+    call = "pele.widgets.relationGraph",
+    category = "Diagrams",
+    docs = "Library/silverbulletmd/Pele",
+    description = "Pages as boxes, linked by the pages their attributes point to",
+    options = {
+      { key = "relations", label = "Relations", schema = queryWidget.fields { item = "relation" }, auto = "Every attribute holding [[links]]" },
+      { key = "groupBy", label = "Nest inside", schema = queryWidget.attribute { types = { "pagelink", "text" } }, auto = "No nesting" },
+      { key = "color", label = "Color by", schema = queryWidget.attribute { types = { "enum", "text" } }, auto = "No colors" },
+      { key = "direction", label = "Direction", schema = { type = "string", enum = { "LR", "TD", "RL", "BT" }, labels = { "Left to right", "Top down", "Right to left", "Bottom up" } }, auto = "Left to right" },
+      { key = "max", label = "Maximum pages", schema = schema.number(), auto = "60", advanced = true },
+      maxWidth,
+    },
+  }
+
+  queryWidget.define {
+    name = "pele.timeline",
+    label = "Timeline",
+    icon = "milestone",
+    call = "pele.widgets.timeline",
+    category = "Charts",
+    docs = "Library/silverbulletmd/Pele",
+    description = "Items along a line by a date, grouped by year",
+    options = {
+      { key = "dateField", label = "Date", schema = queryWidget.attribute { types = { "date", "datetime" } }, auto = "date" },
+      { key = "labelField", label = "Label", schema = queryWidget.attribute { types = { "text", "enum" } }, auto = "The name" },
+      { key = "groupBy", label = "Group", schema = { type = "string", enum = { "year", "none" }, labels = { "By year", "One entry per date" } }, auto = "By year" },
+      title,
+      { key = "max", label = "Maximum entries", schema = schema.number(), auto = "100", advanced = true },
+      maxWidth,
+    },
+  }
+
+  queryWidget.define {
+    name = "pele.gantt",
+    label = "Gantt chart",
+    icon = "chart-gantt",
+    call = "pele.widgets.gantt",
+    category = "Charts",
+    docs = "Library/silverbulletmd/Pele",
+    description = "Items as bars from a start date to an end date",
+    options = {
+      { key = "start", label = "Start", schema = queryWidget.attribute { types = { "date", "datetime" } }, auto = "start" },
+      { key = "endDate", label = "End", schema = queryWidget.attribute { types = { "date", "datetime" } }, auto = "One day long" },
+      { key = "section", label = "Sections", schema = queryWidget.attribute { types = { "enum", "text", "pagelink" } }, auto = "No sections" },
+      { key = "label", label = "Label", schema = queryWidget.attribute { types = { "text", "enum" } }, auto = "The name" },
+      { key = "done", label = "Done flag", schema = queryWidget.attribute { types = { "boolean", "enum" } }, auto = "None" },
+      title,
+      { key = "max", label = "Maximum bars", schema = schema.number(), auto = "100", advanced = true },
+      maxWidth,
+    },
+  }
 end
 
 -- Pele is one self-contained file, so going offline is a single download
