@@ -54,6 +54,7 @@ beforeAll(async () => {
   await run(`
     calls = {}
     files = {}
+    csvFiles = {}
     listeners = {}
     commands = {}
     event = { listen = function(spec) listeners[spec.name] = spec.run end }
@@ -76,6 +77,10 @@ beforeAll(async () => {
     index = {
       indexObjects = function(p, objs) table.insert(calls, { "index", p, objs }) end,
       clearFileIndex = function(p) table.insert(calls, { "clear", p }) end,
+      tag = function(t)
+        if t ~= "csv-file" then error("unexpected tag " .. t) end
+        return csvFiles
+      end,
     }
   `);
   await run(CSV_LUA);
@@ -83,7 +88,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   tags = {};
-  await run(`calls = {} files = {}`);
+  await run(`calls = {} files = {} csvFiles = {}`);
 });
 
 describe("csv.parse", () => {
@@ -478,7 +483,24 @@ describe("indexing CSV files", () => {
         csv.indexFile("${PATH}")
         local c = calls[#calls]
         out = { c[1], c[2], #c[3], c[3][1].amount }`),
-    ).toEqual(["index", PATH, 1, 12.5]);
+    ).toEqual(["index", PATH, 2, 12.5]);
+  });
+
+  test("indexFile records the claim the rows were indexed under", async () => {
+    claim();
+    const status = await lua(`files["${PATH}"] = "Amount\\n1\\n2\\n"
+      csv.indexFile("${PATH}")
+      local objs = calls[#calls][3]
+      out = objs[#objs]`);
+    expect(status).toMatchObject({
+      tag: "csv-file",
+      ref: `${PATH}@csv`,
+      file: PATH,
+      rows: 2,
+    });
+    expect(status.claim).toEqual(
+      await lua(`out = csv.claimFingerprint(csv.declarationsFor("${PATH}"))`),
+    );
   });
 
   test("indexFile does not read unclaimed or non-CSV files", async () => {
@@ -560,5 +582,89 @@ describe("indexing CSV files", () => {
       `index ${PATH} expense`,
       "flash Reindexed 1 CSV files",
     ]);
+  });
+});
+
+describe("csv.reconcile", () => {
+  const PATH = "Data/Bank/jan.csv";
+  const expense = (properties: Record<string, unknown> = {}) => ({
+    csv: { files: ["Data/Bank/*.csv"] },
+    schema: { type: "object", properties },
+  });
+  /** Indexes PATH under the current tags, as the index writer would have. */
+  const indexedNow = () =>
+    run(`files["${PATH}"] = "Amount\\n1\\n"
+      csv.indexFile("${PATH}")
+      local objs = calls[#calls][3]
+      csvFiles = { objs[#objs] }
+      calls = {}`);
+  const reconcile = () =>
+    lua(`local n = csv.reconcile()
+      local log = {}
+      for _, c in ipairs(calls) do table.insert(log, c[1] .. " " .. c[2]) end
+      out = { n, #log > 0 and log or "none" }`);
+
+  test("indexes a CSV that was there before a tag claimed it", async () => {
+    await run(`files["${PATH}"] = "Amount\\n1\\n"`);
+    tags = { expense: expense() };
+    expect(await reconcile()).toEqual([
+      1,
+      [`clear ${PATH}`, `index ${PATH}`, `read ${PATH}`, `index ${PATH}`],
+    ]);
+  });
+
+  test("leaves a file alone while its claim is unchanged", async () => {
+    tags = { expense: expense() };
+    await indexedNow();
+    // A glob change that still claims the file doesn't change its rows
+    tags = { expense: { ...expense(), csv: { files: ["Data/**/*.csv"] } } };
+    expect(await reconcile()).toEqual([0, "none"]);
+  });
+
+  test("reindexes a file when a claiming tag's schema changes", async () => {
+    tags = { expense: expense() };
+    await indexedNow();
+    tags = { expense: expense({ amount: { type: "string" } }) };
+    expect((await reconcile())[0]).toBe(1);
+  });
+
+  test("reindexes a file when another tag starts claiming it", async () => {
+    tags = { expense: expense() };
+    await indexedNow();
+    tags = { expense: expense(), bank: expense() };
+    expect((await reconcile())[0]).toBe(1);
+  });
+
+  test("clears the rows of a file no tag claims any more", async () => {
+    tags = { expense: expense() };
+    await indexedNow();
+    tags = {};
+    expect(await reconcile()).toEqual([1, [`clear ${PATH}`, `index ${PATH}`]]);
+  });
+
+  test("ignores CSVs that were never claimed and other files", async () => {
+    tags = { expense: expense() };
+    await run(`files["Other/x.csv"] = "a\\n1"
+      files["Data/Bank/notes.txt"] = "x"`);
+    expect(await reconcile()).toEqual([0, "none"]);
+  });
+
+  test("the index:scriptsLoaded listener does nothing without declarations or indexed CSVs", async () => {
+    tags = { book: { schema: { type: "object" } } };
+    expect(
+      await lua(`files["${PATH}"] = "a\\n1"
+        listeners["index:scriptsLoaded"]({ name = "index:scriptsLoaded" })
+        out = #calls`),
+    ).toBe(0);
+  });
+
+  test("the index:scriptsLoaded listener clears rows after the last declaration goes", async () => {
+    tags = { expense: expense() };
+    await indexedNow();
+    tags = {};
+    expect(
+      await lua(`listeners["index:scriptsLoaded"]({ name = "index:scriptsLoaded" })
+        out = calls[1][1]`),
+    ).toBe("clear");
   });
 });

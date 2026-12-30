@@ -19,17 +19,17 @@ uri: github:silverbulletmd/silverbullet-libraries@main/Library/silverbulletmd/Pe
 ```
 
 ```#meta/library/remote
-name: Issues
-author: SilverBullet
-description: "Lightweight page-based issue tracking with a predefined #issue schema, icon, interactive query templates, and creation template."
-uri: github:silverbulletmd/silverbullet-libraries@main/Library/silverbulletmd/Issues.md
-```
-
-```#meta/library/remote
 name: CSV
 author: SilverBullet
 description: Index the rows of CSV files as objects of a tag, typed by its schema or by their content.
 uri: github:silverbulletmd/silverbullet-libraries@main/Library/silverbulletmd/CSV.md
+```
+
+```#meta/library/remote
+name: Canvas
+author: SilverBullet
+description: Interactive JSON Canvas (.canvas) editor and indexer.
+uri: github:silverbulletmd/silverbullet-libraries@main/Library/silverbulletmd/Canvas.md
 ```
 
 ```#meta/library/remote
