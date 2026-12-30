@@ -19,7 +19,13 @@ export type TrackedPointer = {
 };
 
 export type PointerTracker = {
-  down(pointerId: number, pointerType: string, x: number, y: number): void;
+  down(
+    pointerId: number,
+    pointerType: string,
+    x: number,
+    y: number,
+    isPrimary?: boolean,
+  ): void;
   move(pointerId: number, x: number, y: number): void;
   up(pointerId: number): void;
   clear(): void;
@@ -78,7 +84,18 @@ export function createPointerTracker(): PointerTracker {
   }
 
   return {
-    down(pointerId: number, pointerType: string, x: number, y: number): void {
+    down(
+      pointerId: number,
+      pointerType: string,
+      x: number,
+      y: number,
+      isPrimary?: boolean,
+    ): void {
+      // A primary touch only starts when no other touch is active; drop any
+      // stale touch entries whose pointerup/pointercancel was missed.
+      if (pointerType === "touch" && isPrimary === true) {
+        touchPointers.clear();
+      }
       bucketFor(pointerType).set(pointerId, {
         pointerId,
         pointerType,

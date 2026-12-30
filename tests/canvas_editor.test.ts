@@ -450,4 +450,19 @@ describe("applyExternalText", () => {
       "Original",
     );
   });
+
+  test("primary touch pointerdown clears stale ghost touches so single-finger pan never pinches", () => {
+    const tracker = createPointerTracker();
+    // Stale touch whose pointerup was missed
+    tracker.down(1, "touch", 50, 50, true);
+    // New primary touch arrives — must clear the ghost touch #1
+    tracker.down(2, "touch", 200, 200, true);
+    expect(tracker.touchCount()).toBe(1);
+    expect(tracker.isPinching()).toBe(false);
+
+    // Genuine second finger (isPrimary = false) enters pinch mode
+    tracker.down(3, "touch", 300, 200, false);
+    expect(tracker.touchCount()).toBe(2);
+    expect(tracker.isPinching()).toBe(true);
+  });
 });

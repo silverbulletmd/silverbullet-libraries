@@ -150,7 +150,13 @@ export function bindCanvasInteractions(host: InteractionsHost): () => void {
 
     rootEl.focus({ preventScroll: true });
     host.closeColorMenu();
-    pointerTracker.down(e.pointerId, e.pointerType, e.clientX, e.clientY);
+    pointerTracker.down(
+      e.pointerId,
+      e.pointerType,
+      e.clientX,
+      e.clientY,
+      e.isPrimary,
+    );
 
     if (pointerTracker.isPinching()) {
       pointerTracker.commitPinchStep();
@@ -595,13 +601,29 @@ export function bindCanvasInteractions(host: InteractionsHost): () => void {
     }
   }
 
+  function onWindowPointerEnd(e: PointerEvent): void {
+    pointerTracker.up(e.pointerId);
+  }
+
+  function onWindowBlur(): void {
+    pointerTracker.clear();
+    if (host.getGesture().kind !== "none") {
+      host.setGesture({ kind: "none" });
+      host.renderChrome();
+    }
+  }
+
   viewportEl.addEventListener("pointerdown", onPointerDown);
   viewportEl.addEventListener("pointermove", onPointerMove);
   viewportEl.addEventListener("pointerup", finishPointer);
   viewportEl.addEventListener("pointercancel", finishPointer);
+  viewportEl.addEventListener("lostpointercapture", finishPointer);
   viewportEl.addEventListener("pointerleave", onPointerLeave);
   viewportEl.addEventListener("wheel", onWheel, { passive: false });
   rootEl.addEventListener("keydown", onKeyDown);
+  window.addEventListener("pointerup", onWindowPointerEnd);
+  window.addEventListener("pointercancel", onWindowPointerEnd);
+  window.addEventListener("blur", onWindowBlur);
 
   return () => {
     pointerTracker.clear();
@@ -609,8 +631,12 @@ export function bindCanvasInteractions(host: InteractionsHost): () => void {
     viewportEl.removeEventListener("pointermove", onPointerMove);
     viewportEl.removeEventListener("pointerup", finishPointer);
     viewportEl.removeEventListener("pointercancel", finishPointer);
+    viewportEl.removeEventListener("lostpointercapture", finishPointer);
     viewportEl.removeEventListener("pointerleave", onPointerLeave);
     viewportEl.removeEventListener("wheel", onWheel);
     rootEl.removeEventListener("keydown", onKeyDown);
+    window.removeEventListener("pointerup", onWindowPointerEnd);
+    window.removeEventListener("pointercancel", onWindowPointerEnd);
+    window.removeEventListener("blur", onWindowBlur);
   };
 }
