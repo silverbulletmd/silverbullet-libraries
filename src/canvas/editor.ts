@@ -605,19 +605,62 @@ export function mountCanvasEditor(
     fitToView,
   });
 
+  let pendingInitialFit = false;
+  let pendingFocusNodeId: string | null = null;
+
+  function applyInitialViewport(focusNodeId?: string): void {
+    const rect = viewportEl.getBoundingClientRect();
+    const hasSize = rect.width > 0 && rect.height > 0;
+    if (focusNodeId) {
+      if (hasSize) {
+        pendingFocusNodeId = null;
+        pendingInitialFit = false;
+        centerOnNode(focusNodeId);
+      } else {
+        pendingFocusNodeId = focusNodeId;
+        pendingInitialFit = false;
+        renderAll();
+      }
+      return;
+    }
+    if (session.getCanvas().nodes.length > 0) {
+      if (hasSize) {
+        pendingInitialFit = false;
+        fitToView();
+      } else {
+        pendingInitialFit = true;
+        renderAll();
+      }
+      return;
+    }
+    pendingInitialFit = false;
+    pendingFocusNodeId = null;
+    renderAll();
+  }
+
   const resizeObserver =
     typeof ResizeObserver !== "undefined"
-      ? new ResizeObserver(() => renderChrome())
+      ? new ResizeObserver(() => {
+          const rect = viewportEl.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            if (pendingFocusNodeId) {
+              const id = pendingFocusNodeId;
+              pendingFocusNodeId = null;
+              centerOnNode(id);
+              return;
+            }
+            if (pendingInitialFit) {
+              pendingInitialFit = false;
+              fitToView();
+              return;
+            }
+          }
+          renderChrome();
+        })
       : null;
   resizeObserver?.observe(rootEl);
 
-  if (options.initialFocusNodeId) {
-    centerOnNode(options.initialFocusNodeId);
-  } else if (session.getCanvas().nodes.length > 0) {
-    fitToView();
-  } else {
-    renderAll();
-  }
+  applyInitialViewport(options.initialFocusNodeId);
 
   return {
     getText: () => session.getText(),
@@ -642,10 +685,9 @@ export function mountCanvasEditor(
       if (!samePath) {
         editingNodeId = null;
         editingEdgeId = null;
-        if (focusNodeId) centerOnNode(focusNodeId);
-        else fitToView();
+        applyInitialViewport(focusNodeId);
       } else if (focusNodeId) {
-        centerOnNode(focusNodeId);
+        applyInitialViewport(focusNodeId);
       } else {
         renderAll();
       }
