@@ -248,6 +248,7 @@ export const CANVAS_EDITOR_CSS = `
   flex-direction: column;
   z-index: 3;
   cursor: move;
+  touch-action: none;
 }
 
 .sb-jc-node.is-group {
@@ -349,6 +350,7 @@ export const CANVAS_EDITOR_CSS = `
   padding: 10px 12px;
   overflow: auto;
   word-break: break-word;
+  touch-action: none;
 }
 
 .sb-jc-node-body p:first-child,

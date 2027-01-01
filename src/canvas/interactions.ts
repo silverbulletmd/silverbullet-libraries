@@ -68,6 +68,7 @@ export type InteractionsHost = {
   renderAll(): void;
   renderChrome(): void;
   renderEdgesOnly(): void;
+  syncNodeRects(): void;
   setGesture(g: ActiveGesture): void;
   getGesture(): ActiveGesture;
   setPenHoverNodeId(id: string | null): void;
@@ -378,7 +379,7 @@ export function bindCanvasInteractions(host: InteractionsHost): () => void {
         })),
         false,
       );
-      host.renderAll();
+      host.syncNodeRects();
       return;
     }
 
@@ -407,7 +408,7 @@ export function bindCanvasInteractions(host: InteractionsHost): () => void {
         },
         false,
       );
-      host.renderAll();
+      host.syncNodeRects();
       return;
     }
 

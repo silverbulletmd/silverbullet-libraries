@@ -357,6 +357,24 @@ export function mountCanvasEditor(
     });
   }
 
+  function syncNodeRects(): void {
+    if (destroyed) return;
+    const byId = new Map(session.getCanvas().nodes.map((n) => [n.id, n]));
+    for (const child of nodesEl.children) {
+      const el = child as HTMLElement;
+      const id = el.dataset.nodeId;
+      if (!id) continue;
+      const node = byId.get(id);
+      if (!node) continue;
+      el.style.left = `${node.x}px`;
+      el.style.top = `${node.y}px`;
+      el.style.width = `${node.width}px`;
+      el.style.height = `${node.height}px`;
+    }
+    renderEdgesOnly();
+    renderChrome();
+  }
+
   function renderAll(): void {
     if (destroyed) return;
     applyViewportTransform();
@@ -580,6 +598,7 @@ export function mountCanvasEditor(
     renderAll,
     renderChrome,
     renderEdgesOnly,
+    syncNodeRects,
     setGesture: (g) => {
       gesture = g;
     },
